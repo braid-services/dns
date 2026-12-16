@@ -7,6 +7,10 @@ address, so resolving a peer needs no further lookup.
 
 ## Usage
 
+```sh
+go get braid.services/dns@v0.6.0
+```
+
 Import `procdns "braid.services/dns"` and `"net"`. Given a `proc.Config`
 with admission and transport credentials already configured, set its
 discovery fields before calling `proc.NewNode`:
