@@ -1,43 +1,92 @@
+<p align="center"><img src="https://raw.githubusercontent.com/braid-services/.github/main/braid.svg" alt="" width="100%"></p>
+
 # dns
 
-DNS discovery for [braid.services/proc](https://github.com/braid-services/proc).
-Package `procdns` implements both `proc.Membership` and `proc.Resolver`.
-One DNS name lists the nodes. Each node's name is its own `host:port`
-address, so resolving a peer needs no further lookup.
+[![CI](https://github.com/braid-services/dns/actions/workflows/ci.yml/badge.svg)](https://github.com/braid-services/dns/actions/workflows/ci.yml)
+[![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/braid-services/dns/actions/workflows/ci.yml)
 
-## Usage
+Cluster membership for [braid.services/proc](https://github.com/braid-services/proc)
+through DNS, package `procdns`: one DNS name lists the nodes, as a
+Kubernetes headless Service does, and each node's name is its own
+`host:port` address, so finding a peer needs no lookup of its own. A
+`Cluster` is both a node's `proc.Membership` and its `proc.Resolver`.
 
 ```sh
-go get braid.services/dns@v0.6.0
+go get braid.services/dns
 ```
 
-Import `procdns "braid.services/dns"` and `"net"`. Given a `proc.Config`
-with admission and transport credentials already configured, set its
-discovery fields before calling `proc.NewNode`:
+Go 1.27.1 or later, as for proc.
+
+**Pre-1.0.** Until 1.0 a minor release may change the API;
+[CHANGES.md](CHANGES.md) says what changed and how to move.
+
+## Use
+
+Given a `proc.Config` with its admission and transport credentials, set
+its discovery fields before `proc.NewNode`:
 
 ```go
-lookup := procdns.Hosts(net.DefaultResolver, "ip4", "workers.example.org", "7000")
+lookup := procdns.Hosts(net.DefaultResolver, "ip4", "nodes.example.internal", "7000")
 cluster := procdns.New(lookup)
 
-cfg.Name = "10.0.0.7:7000" // This node's address, as listed by lookup.
+cfg.Name = "10.0.0.7:7000" // this node's address, as the lookup lists it
 cfg.Membership = cluster
 cfg.Resolver = cluster
 ```
 
-Choose one address family for the cluster: `"ip4"` or `"ip6"`. For IPv6,
-use a bracketed name such as `[fd00::7]:7000`.
+`Hosts` lists a node for each address of the name, at the port given.
+Choose one address family for the cluster, `"ip4"` or `"ip6"`: a node of
+both has one name. For IPv6, a node's name is bracketed, as in
+`[fd00::7]:7000`. Any other source of the list is a `Lookup`, a function
+that returns the nodes' names.
 
-Each watch looks up the name immediately, then every five seconds.
-A new address is reported up with incarnation zero. An address is reported
-gone after 60 consecutive nonempty answers omit it. Failed and empty
-lookups neither add a miss nor reset the count. Use `WithEvery` to set the
-poll interval and lookup timeout, and `WithMisses` to set the threshold.
+## Members up and down
 
-When a node is reported gone, proc drops its links to it. On Kubernetes,
-set `publishNotReadyAddresses: true` on the headless Service so a running
-pod stays listed while it is unready or draining.
+DNS has no watch and no incarnations, so `Watch` asks again and again:
+once it has returned, then every five seconds.
 
-## Tests
+| The answer | What is reported |
+|---|---|
+| lists a node it did not list before | the node up, with incarnation 0 and no metadata |
+| leaves out a node 60 times in a row | the node gone |
+| fails, or lists no node | nothing: it is no answer, not an empty cluster |
 
-With Go 1.27.1 or later, run `go test -race ./...` and `scripts/bugs.sh`.
-The tests use scripted DNS answers and in-process proc nodes.
+When a node is reported gone, proc drops its links to it, so a node that
+still runs must stay listed: one that is stopping or not ready, above all.
+A node that has died needs no report, as its links say so themselves.
+Hence the default waits five minutes of answers. On Kubernetes, set
+`publishNotReadyAddresses: true` on the headless Service, so that a
+running pod stays listed while it is unready or draining.
+
+`Resolve` returns the node's name, which is its address, so a node
+reported gone can still be dialed.
+
+| Option | What it sets | Default |
+|---|---|---|
+| `WithEvery(d)` | How often the name is looked up, and how long one lookup may take. | 5s |
+| `WithMisses(n)` | How many answers in a row must leave a node out before it is reported gone. | 60 |
+| `WithLogger(l)` | Where a failed lookup is logged. | `slog.Default()` |
+
+## How it is checked
+
+The tests give each node a scripted DNS answer and run proc nodes in one
+process, with a [groups](https://github.com/braid-services/groups) scope
+on each, on a fake clock. Nodes join, crash, and are left out of the
+answers, and the tests check when the others' groups gain and lose their
+members: a newcomer's at once, a crashed node's at once through its
+links, and a running node left out of the answers only after five
+minutes. `scripts/bugs.sh` puts back bugs, each of which a test must
+catch. CI runs both, under the race detector, and fails below 100%
+coverage.
+
+## Documentation
+
+- The guide on braid.services:
+  [discovery with DNS](https://braid.services/docs/dns).
+- [pkg.go.dev/braid.services/dns](https://pkg.go.dev/braid.services/dns):
+  the API, each identifier with its contract.
+- [CHANGES.md](CHANGES.md): what changed, release by release.
+
+## License
+
+MIT: see [LICENSE](LICENSE).
