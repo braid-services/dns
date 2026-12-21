@@ -15,7 +15,7 @@ Kubernetes headless Service does, and each node's name is its own
 go get braid.services/dns
 ```
 
-Go 1.27.1 or later, as for proc.
+Go 1.27.5 or later.
 
 **Pre-1.0.** Until 1.0 a minor release may change the API;
 [CHANGES.md](CHANGES.md) says what changed and how to move.
